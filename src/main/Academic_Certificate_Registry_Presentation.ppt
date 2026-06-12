@@ -1,0 +1,127 @@
+# Academic Certificate Registry – Presentation (Plain Text PPT)
+
+---
+# Slide 1 – Title & Overview
+- Project Name: Academic Certificate Registry (Mock‑Blockchain)
+- Stack: React + JavaScript (frontend) → api.js (mock blockchain) → Browser localStorage (ledger)
+- Goal: Provide a tamper‑proof, user‑friendly way to publish and verify academic certificates, with a clear migration path to a real Ethereum‑compatible blockchain.
+
+---
+# Slide 2 – Why a Blockchain‑Style Registry?
+- **Immutability:** Once a certificate is published, it cannot be altered without trace.
+- **Transparency:** Anyone can query a certificate hash and see the issuing authority, IPFS link, and timestamp.
+- **Future‑Proof:** Architecture separates UI, API layer, and storage, enabling a drop‑in replacement with a real smart contract.
+
+---
+# Slide 3 – High‑Level Architecture
+| Layer | Technology / File | Responsibility |
+|-------|-------------------|----------------|
+| **Front‑End UI** | src/components/PublishCertificate.jsx<br>src/components/VerifyCertificate.jsx | Capture user input, compute hash, call API, display results. |
+| **API Layer (Mock)** | src/api/api.js | publishCertificate & verifyCertificate – write/read from **localStorage** (blockchain_registered_certs). |
+| **Data Store (Ledger)** | Browser localStorage | Acts as a key‑value ledger: certHash → certificateObject. |
+| **Real Blockchain (Optional)** | contracts/AcademicRegistry.sol<br>src/ethereum/CertificateService.js (Web3/Ethers) | On‑chain storage, transaction hashes, events, revocation. |
+
+---
+# Slide 4 – Core Data Model
+```solidity
+struct Certificate {
+    bytes32 certHash;   // keccak256(payload)
+    address issuer;     // Ethereum address of the issuer
+    string  ipfsHash;   // Off‑chain document reference
+    uint256 timestamp;  // block.timestamp when published
+    bool    isValid;    // revocable flag
+}
+```
+*In the mock version the same fields are stored as a plain JavaScript object inside localStorage.*
+
+---
+# Slide 5 – Publishing a Certificate (Flow)
+1. User fills form → Student ID, IPFS hash, optional metadata.
+2. Hash generation – keccak256(JSON.stringify(payload)) → certHash.
+3. API call – publishCertificate(studentId, ipfsHash, certHash).
+4. Mock path:
+   - Normalizes hash (remove 0x, lower‑case).
+   - Generates a **fake transaction hash** (0x + timestamp).
+   - Persists the object in localStorage.
+5. Real path (future): same call routes to a Solidity `publish` function via Web3j/Ethers, producing a genuine blockchain transaction hash.
+
+---
+# Slide 6 – Verifying a Certificate (Flow)
+1. User enters certificate hash.
+2. API call – verifyCertificate(certHash).
+3. Mock path:
+   - Normalizes hash.
+   - Tries a backend endpoint first (/auth/certificates/verify).
+   - If backend unavailable, reads from localStorage.
+   - Returns full certificate object (or “not found”).
+4. Real path (future): calls Solidity `verify` (view) function; returns on‑chain data directly.
+
+---
+# Slide 7 – Code Highlights – api.js
+```js
+// publishCertificate()
+const normHash = String(certHash).trim().replace(/^0x/, '').toLowerCase();
+const txHash = '0x' + Date.now().toString(16);
+saveToRegistry({ certHash: normHash, transactionHash: txHash, … });
+
+// verifyCertificate()
+const normHash = String(certHash).trim().replace(/^0x/, '').toLowerCase();
+const backendRes = await fetch(`/auth/certificates/verify?hash=${normHash}`);
+if (backendRes.ok) return merge(backendRes.json(), getFromRegistry(normHash));
+return getFromRegistry(normHash) || throw new Error('Certificate not found');
+```
+- **Normalization** guarantees identical keys for publish & verify.
+- **Graceful fallback** (backend → localStorage) shows robust design.
+
+---
+# Slide 8 – Solidity Contract – AcademicRegistry.sol
+```solidity
+function publish(bytes32 _hash, string calldata _ipfsHash) external {
+    require(certificates[_hash].timestamp == 0, "Certificate already exists");
+    certificates[_hash] = Certificate({certHash:_hash, issuer:msg.sender,
+        ipfsHash:_ipfsHash, timestamp:block.timestamp, isValid:true});
+    emit CertificatePublished(_hash, msg.sender, block.timestamp);
+}
+```
+- **Deterministic key** (`bytes32 _hash`).
+- **Event emission** (`CertificatePublished`) → UI can listen for real‑time updates.
+- **Revocation** via `revoke` (optional).
+
+---
+# Slide 9 – Migration Path (Mock → Real)
+| What to change | Where |
+|----------------|-------|
+| Replace storage calls (`saveToRegistry`, `getFromRegistry`) | src/api/api.js |
+| Use Web3/Ethers to call `publish` / `verify` / `revoke` | Same file – one‑line wrapper around contract methods |
+| Deploy Solidity contract on a testnet (e.g., Sepolia) | contracts/AcademicRegistry.sol + Hardhat/Foundry scripts |
+| Add IPFS upload step (optional) | UI before `publish` – store PDF/JSON, obtain CID, pass to API |
+All UI components (`PublishCertificate.jsx`, `VerifyCertificate.jsx`) remain untouched.
+
+---
+# Slide 10 – Demo Walk‑through (Live)
+1. Publish a new certificate (enter dummy data).
+2. Observe the transaction hash (fake at the moment).
+3. Refresh the page – data persists because it lives in localStorage.
+4. Verify using the displayed hash → full certificate details appear.
+5. *(Optional)* Switch api.js to real contract, repeat steps, and show the real Etherscan URL.
+
+---
+# Slide 11 – Benefits & Future Enhancements
+**Benefits**
+- Immediate prototype with zero blockchain setup.
+- Clear separation of concerns → easy to upgrade.
+- UI‑first approach, good for user‑testing.
+
+**Future Enhancements**
+- Deploy on Ethereum Layer‑2 (Polygon, Optimism) for cheap gas.
+- Integrate IPFS for storing the actual certificate PDF/JSON.
+- Add role‑based access (only authorized institutions can publish).
+- Implement revocation UI (button → `revoke` call).
+- Add unit tests (Jest for UI, Hardhat tests for contract).
+
+---
+# Slide 12 – Final Take‑aways
+- The project demonstrates blockchain principles (immutability, transparency) using a lightweight mock that works entirely in the browser.
+- One‑file swap (api.js) is all that’s needed to transition to a production‑grade smart contract, thanks to the clean architecture.
+- The codebase is ready for extension: IPFS, real network deployment, role management, automated testing.
+---
